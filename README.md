@@ -1,5 +1,3 @@
-<p align="center"><img src="frontend/public/favicon.svg" width="72" alt="AI Chatbot Framework logo"></p>
-
 <h1 align="center">AI Chatbot Framework</h1>
 
 <p align="center">
