@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import itertools
 import json
+import traceback
 from typing import Any
 
 
@@ -98,7 +99,28 @@ class Acp:
         fut = asyncio.get_running_loop().create_future()
         self.pending[mid] = fut
         await self.ws.send_text(json.dumps({"jsonrpc": "2.0", "id": mid, "method": method, "params": params or {}}))
-        msg = await asyncio.wait_for(fut, timeout)
+        try:
+            msg = await asyncio.wait_for(fut, timeout)
+        except TimeoutError as e:
+            details = [
+                f"ACP {method} timed out after {timeout}s",
+                f"Recent notifications: {self.notifications[-10:]!r}",
+            ]
+            for task in asyncio.all_tasks():
+                if task is asyncio.current_task():
+                    continue
+                details.append(f"Task {task.get_name()}: {task.get_coro()!r}")
+                # Task.get_stack() only shows the outer frame for a suspended coroutine. Follow its await
+                # chain too: otherwise a stuck Run.main hides the sandbox/MCP operation it is waiting on.
+                coro = task.get_coro()
+                while coro is not None:
+                    frame = getattr(coro, "cr_frame", None) or getattr(coro, "gi_frame", None)
+                    if frame is not None:
+                        details.extend(traceback.format_stack(frame, limit=1))
+                    coro = getattr(coro, "cr_await", None) or getattr(coro, "gi_yieldfrom", None)
+            raise TimeoutError("\n".join(details)) from e
+        finally:
+            self.pending.pop(mid, None)
         if "error" in msg:
             raise RpcError(msg["error"])
         return msg["result"]
